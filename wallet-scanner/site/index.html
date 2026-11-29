@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sharp Wallets</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Sharp Wallets">
+<meta name="theme-color" content="#0d1117">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+  :root {
+    --bg: #0d1117; --card: #161b22; --line: #262d36; --text: #e6edf3; --dim: #8b949e;
+    --green: #3fb950; --red: #f85149; --amber: #d29922; --blue: #58a6ff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; }
+  body { padding: env(safe-area-inset-top) 16px calc(24px + env(safe-area-inset-bottom)); }
+  header { position: sticky; top: 0; background: var(--bg); padding: 12px 0 8px; z-index: 2; }
+  h1 { font-size: 22px; margin: 0; display: flex; justify-content: space-between; align-items: center; }
+  button.refresh { background: var(--card); color: var(--text); border: 1px solid var(--line);
+    border-radius: 999px; padding: 6px 14px; font: inherit; font-size: 14px; }
+  .sub { color: var(--dim); font-size: 13px; margin-top: 2px; }
+  nav { display: flex; gap: 8px; margin-top: 10px; }
+  nav button { flex: 1; background: var(--card); color: var(--dim); border: 1px solid var(--line);
+    border-radius: 10px; padding: 8px 4px; font: inherit; font-size: 14px; font-weight: 600; }
+  nav button.on { color: var(--text); border-color: var(--blue); }
+  nav .n { display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 4px; border-radius: 999px;
+    background: var(--line); font-size: 12px; }
+  nav button.on.follow .n { background: var(--green); color: #000; }
+  nav button.on.fade .n { background: var(--red); color: #000; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-top: 12px; }
+  .card.follow { border-left: 4px solid var(--green); }
+  .card.near { border-left: 4px solid var(--amber); }
+  .card.fade { border-left: 4px solid var(--red); }
+  .top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+  .sport { font-size: 11px; font-weight: 700; letter-spacing: .5px; color: var(--dim); }
+  .when { font-size: 12px; color: var(--dim); white-space: nowrap; }
+  .when.live { color: var(--red); font-weight: 600; }
+  .title { font-size: 16px; font-weight: 600; margin: 4px 0 6px; }
+  .pick { font-size: 15px; }
+  .pick b { color: var(--green); }
+  .fade .pick b { color: var(--red); }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; }
+  .stat { background: var(--bg); border-radius: 8px; padding: 6px 8px; }
+  .stat .k { font-size: 11px; color: var(--dim); }
+  .stat .v { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  details { margin-top: 4px; }
+  summary { color: var(--dim); font-size: 13px; cursor: pointer; }
+  ul.checks { list-style: none; padding: 0; margin: 6px 0 0; font-size: 13px; }
+  ul.checks li { display: flex; gap: 6px; padding: 3px 0; border-top: 1px solid var(--line); }
+  ul.checks .ok { color: var(--green); } ul.checks .no { color: var(--red); }
+  ul.checks .d { color: var(--dim); margin-left: auto; text-align: right; }
+  .miss { font-size: 13px; color: var(--amber); margin-top: 2px; }
+  .links { display: flex; gap: 14px; margin-top: 10px; font-size: 14px; }
+  .links a { color: var(--blue); text-decoration: none; }
+  .empty { color: var(--dim); text-align: center; padding: 40px 12px; }
+  .foot { color: var(--dim); font-size: 12px; margin-top: 20px; line-height: 1.6; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Sharp Wallets <button class="refresh" id="refresh">Refresh</button></h1>
+  <div class="sub" id="updated">Loading…</div>
+  <nav id="tabs">
+    <button data-t="follow" class="follow on">Follow<span class="n" id="n-follow">0</span></button>
+    <button data-t="near" class="near">Near<span class="n" id="n-near">0</span></button>
+    <button data-t="fade" class="fade">Fade<span class="n" id="n-fade">0</span></button>
+  </nav>
+</header>
+<main id="list"></main>
+<div class="foot" id="foot"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let data = null;
+let tab = 'follow';
+try { tab = localStorage.getItem('tab') || 'follow'; } catch {}
+
+const money = (x) => (x < 0 ? '-$' : '$') + Math.abs(Math.round(x)).toLocaleString('en-US');
+const cents = (p) => (p * 100).toFixed(1) + '¢';
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function ago(iso) {
+  const m = Math.round((Date.now() - Date.parse(iso)) / 60000);
+  return m < 60 ? m + ' min ago' : Math.round(m / 60) + ' h ago';
+}
+function kick(iso) {
+  const ms = Date.parse(iso) - Date.now();
+  if (ms <= 0) return { t: 'Started', live: true };
+  const h = ms / 3600e3;
+  return { t: h < 24 ? 'Kickoff in ' + h.toFixed(1) + 'h' : new Date(iso).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }), live: false };
+}
+
+function card(s) {
+  const k = kick(s.kickoff);
+  const failed = s.checks.filter((c) => !c.pass);
+  const pick = s.type === 'fade'
+    ? `Bet <b>${esc(s.opposite || 'the other side')}</b> <span class="sub">(loser is on ${esc(s.outcome)} at ${cents(s.mid)})</span>`
+    : `Wallet is on <b>${esc(s.outcome)}</b>`;
+  const priceNow = s.type === 'fade' ? 1 - s.mid : s.mid;
+  return `<div class="card ${s.type}">
+    <div class="top"><span class="sport">${esc(s.sport.toUpperCase())}</span><span class="when ${k.live ? 'live' : ''}">${k.t}</span></div>
+    <div class="title">${esc(s.title)}</div>
+    <div class="pick">${pick}</div>
+    ${s.type === 'near' ? `<div class="miss">Misses: ${failed.map((c) => esc(c.label)).join(', ')}</div>` : ''}
+    <div class="stats">
+      <div class="stat"><div class="k">Stake</div><div class="v">${money(s.stake)}</div></div>
+      <div class="stat"><div class="k">vs usual</div><div class="v">${s.ratio.toFixed(1)}×</div></div>
+      <div class="stat"><div class="k">${s.type === 'fade' ? 'Other side' : 'Entry → now'}</div><div class="v">${s.type === 'fade' ? cents(priceNow) : cents(s.entry) + '→' + cents(s.mid)}</div></div>
+    </div>
+    <details><summary>${esc(s.name || s.wallet.slice(0, 10))} · sports P&amp;L ${money(s.lifetimeSportsPnl)} · checks</summary>
+      <ul class="checks">${s.checks.map((c) => `<li><span class="${c.pass ? 'ok' : 'no'}">${c.pass ? '✓' : '✗'}</span><span>${esc(c.label)}</span><span class="d">${esc(c.detail)}</span></li>`).join('')}</ul>
+    </details>
+    <div class="links"><a href="${esc(s.url)}" target="_blank" rel="noopener">Open market</a><a href="${esc(s.profile)}" target="_blank" rel="noopener">Wallet</a></div>
+  </div>`;
+}
+
+function render() {
+  if (!data) return;
+  for (const t of ['follow', 'near', 'fade']) $('n-' + t).textContent = data[t].length;
+  document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.t === tab));
+  const rows = data[tab];
+  const emptyText = {
+    follow: 'No wallet passes every rule right now. That is normal: the rules are strict. Check Near for the closest calls.',
+    near: 'No near-misses right now.',
+    fade: 'No proven loser is making an oversized pre-game bet right now.',
+  };
+  $('list').innerHTML = rows.length ? rows.map(card).join('') : `<div class="empty">${emptyText[tab]}</div>`;
+  const m = data.meta;
+  $('updated').textContent = `Updated ${ago(data.generatedAt)} · ${m.poolWinners} winners + ${m.poolLosers} losers watched`;
+  const f = m.funnel || {};
+  $('foot').innerHTML = `Last scan checked ${m.walletsProfiled} active wallets (${m.walletsWaiting} queued for next scan), ` +
+    `${f.sportsUpcoming ?? '–'} open sports bets, ${f.bigEnough ?? '–'} big enough to judge.<br>` +
+    `API credits left today: ${m.quotaRemaining ?? '–'}. Not betting advice.`;
+}
+
+async function load() {
+  $('updated').textContent = 'Loading…';
+  try {
+    const res = await fetch('data.json?t=' + Date.now(), { cache: 'no-store' });
+    data = await res.json();
+    render();
+  } catch (e) {
+    $('updated').textContent = 'Could not load data: ' + e.message;
+  }
+}
+
+$('tabs').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  tab = b.dataset.t;
+  try { localStorage.setItem('tab', tab); } catch {}
+  render();
+});
+$('refresh').addEventListener('click', load);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+load();
+</script>
+</body>
+</html>

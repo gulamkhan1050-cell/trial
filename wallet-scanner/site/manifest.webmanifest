@@ -1,0 +1,9 @@
+{
+  "name": "Sharp Wallets",
+  "short_name": "Sharp Wallets",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0d1117",
+  "theme_color": "#0d1117",
+  "icons": [{ "src": "icon.png", "sizes": "512x512", "type": "image/png" }]
+}

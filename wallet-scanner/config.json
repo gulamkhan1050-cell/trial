@@ -1,0 +1,23 @@
+{
+  "minResolvedMarkets": 300,
+  "maxLifetimeTrades": 100000,
+  "minSportMarketsForSportPnl": 5,
+  "last10MinMarkets": 10,
+  "sizeMultiple": 3,
+  "minStakeUsd": 1000,
+  "earlyHoursBeforeKickoff": 6,
+  "goodPriceMinEdge": 0.03,
+  "goodPriceMaxEdge": 0.15,
+
+  "fadeMaxLifetimePnlUsd": -25000,
+  "fadeSizeMultiple": 3,
+
+  "winnerPages": 4,
+  "loserPages": 2,
+  "activeWithinHours": 26,
+  "signalKeepHoursAfterKickoff": 3,
+
+  "runsPerDay": 12,
+  "creditReserve": 20,
+  "maxProfilesPerRun": 60
+}

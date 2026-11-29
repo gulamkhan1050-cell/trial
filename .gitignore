@@ -28,3 +28,7 @@ dist-hunt/
 hunt-report.txt
 hunt-cache.bin
 hunt-cache.bin.json
+
+# Wallet scanner: runtime output (built by the workflow)
+wallet-scanner/.state/
+wallet-scanner/site/data.json
