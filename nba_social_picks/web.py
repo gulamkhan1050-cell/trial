@@ -139,6 +139,8 @@ class Handler(BaseHTTPRequestHandler):
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         if u.path == "/healthz":
             return self._send(200, "ok")
+        if u.path == "/robots.txt":
+            return self._send(200, "User-agent: *\nAllow: /\n")
         need = os.getenv("ACCESS_KEY", "")
         key = q.get("key", "")
         if not need or key != need:
