@@ -102,6 +102,8 @@ def extract(text: str, away: str, home: str) -> Prediction:
         before = text[max(0, m.start() - 35): m.start()].lower()
         if re.search(r"\b(lost|fell|beat|won|defeated|loss|win over|victory|routed|topped)\b", before):
             continue  # a past result, not a prediction
+        if re.match(r"\s*(loss|win|victory|defeat|road loss|home loss)\b", text[m.end(): m.end() + 15], re.I):
+            continue
         if 80 <= a <= 160 and 80 <= b <= 160:
             window = text[max(0, m.start() - 40): m.end() + 40]
             first = None
