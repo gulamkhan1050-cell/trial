@@ -13,7 +13,7 @@ PICK_WORDS = re.compile(
     r"over|under|o/u|total|prediction|predict|projected|units?|\dU|best bet|potd|cover)\b",
     re.I,
 )
-NUM = r"(\d{1,2}(?:\.5)?)"
+NUM = r"(\d{1,2}(?:\.5)?)(?![\d.])"  # never the first digits of odds like +186
 
 
 def _alias_pattern(code: str) -> re.Pattern:
@@ -99,6 +99,9 @@ def extract(text: str, away: str, home: str) -> Prediction:
     # Score: "Nuggets 117, 76ers 112" / "117-112 Denver" / "DEN 116-111"
     for m in re.finditer(r"(\d{2,3})\s*[-–,:]\s*(\d{2,3})", text):
         a, b = int(m.group(1)), int(m.group(2))
+        before = text[max(0, m.start() - 35): m.start()].lower()
+        if re.search(r"\b(lost|fell|beat|won|defeated|loss|win over|victory|routed|topped)\b", before):
+            continue  # a past result, not a prediction
         if 80 <= a <= 160 and 80 <= b <= 160:
             window = text[max(0, m.start() - 40): m.end() + 40]
             first = None

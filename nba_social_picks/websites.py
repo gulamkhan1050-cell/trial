@@ -248,12 +248,19 @@ def kalshi(away, home, d: date, log=print):
     except Exception as e:
         log(f"kalshi: failed ({e.__class__.__name__})")
         return []
+    def cents(m, k):
+        v = m.get(k)
+        if v in (None, "", 0) and m.get(k + "_dollars") not in (None, ""):
+            v = float(m[k + "_dollars"]) * 100
+        return float(v or 0)
+
     best = None
     for m in j.get("markets", []):
-        price = m.get("last_price") or m.get("yes_bid") or 0
+        bid, ask = cents(m, "yes_bid"), cents(m, "yes_ask")
+        price = (bid + ask) / 2 if bid and ask else cents(m, "last_price") or bid or ask
         team = m.get("yes_sub_title") or m.get("subtitle") or m.get("ticker", "")
-        if best is None or price > best[1]:
-            best = (team, price)
+        if price and (best is None or price > best[1]):
+            best = (team, round(price))
     if not best:
         log(f"kalshi: no market for {ticker}")
         return []
