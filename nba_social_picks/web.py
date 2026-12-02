@@ -9,7 +9,10 @@ from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+from datetime import date, datetime, timedelta, timezone
+
 from collectors import ALL
+from websites import kalshi, polymarket, websites
 from extract import extract
 from teams import TEAMS
 
@@ -44,43 +47,79 @@ def page(body, key, away="DEN", home="PHI"):
 <select name="away">{options(away)}</select><span style="align-self:center">@</span>
 <select name="home">{options(home)}</select>
 <select name="hours"><option>12</option><option selected>24</option><option>36</option></select>
+<input type="date" name="date" style="font-size:16px;padding:6px;border-radius:8px;border:1px solid #bbb">
 <button>Run</button></form>{body}
-<p class="log">Away team first. A run takes up to a minute. Reddit, Bluesky and YouTube are free; X is capped by X_MAX_POSTS.</p>
+<p class="log">Away team first. Date is the US game date (blank = today in the US). A run takes 1-2 minutes. Websites, markets, Reddit and Bluesky need no keys; YouTube and X need keys.</p>
 </body></html>"""
 
 
-def run(away, home, hours):
-    logs, posts = [], []
+def us_today():
+    return (datetime.now(timezone.utc) - timedelta(hours=5)).date()  # NBA dates are US Eastern
+
+
+def fmt(pr):
+    bits = []
+    if pr.side:
+        bits.append(f"{pr.side} {pr.market or ''} {'' if pr.line is None else f'{pr.line:+g}'}".strip())
+    if pr.total_lean:
+        bits.append(f"{pr.total_lean} {'' if pr.total_line is None else f'{pr.total_line:g}'}".strip())
+    if pr.score:
+        bits.append(pr.score)
+    bits += pr.notes[:1] if pr.notes and "win" in pr.notes[0] else []
+    return " | ".join(bits) or "mentions game"
+
+
+def run(away, home, hours, d):
+    logs, rows = [], []  # rows: (kind, source, author, url, engagement, text, pred)
+    for name, url, pr in polymarket(away, home, d, logs.append) + kalshi(away, home, d, logs.append):
+        rows.append(("Market", name, "", url, 10**9, "", pr))
+    try:
+        for name, url, pr in websites(away, home, d, logs.append):
+            rows.append(("Website", name, "", url, 10**6, "", pr))
+    except Exception as e:
+        logs.append(f"websites: failed - {e}")
     for name, fn in ALL.items():
         try:
-            posts += fn(away, home, hours, log=logs.append)
+            for p in fn(away, home, hours, log=logs.append):
+                pr = extract(p.text, away, home)
+                if pr.relevant:
+                    rows.append((p.platform, p.source, p.author, p.url, p.engagement, p.text, pr))
         except Exception as e:
             logs.append(f"{name}: failed - {e}")
-    rows = []
-    for p in posts:
-        pr = extract(p.text, away, home)
-        if pr.relevant:
-            rows.append((p, pr))
-    rows.sort(key=lambda r: -r[0].engagement)
 
-    sides = Counter(pr.side for _, pr in rows if pr.side)
-    totals = Counter(pr.total_lean for _, pr in rows if pr.total_lean)
-    plat = Counter(p.platform for p, _ in rows)
-    out = [f'<div class="tally"><b>{away} @ {home}</b>: {len(rows)} posts with a pick (of {len(posts)} read)<br>'
-           f'Side: {dict(sides) or "-"}<br>Total: {dict(totals) or "-"}<br>By platform: {dict(plat) or "-"}</div>']
-    for p, pr in rows[:300]:
-        bits = []
-        if pr.side:
-            bits.append(f"{pr.side} {pr.market or ''} {'' if pr.line is None else f'{pr.line:+g}'}".strip())
+    # ---- totals: what each source said, grouped
+    def label(r):
+        return r[1] if r[0] in ("Market", "Website") else f"{r[0]} @{r[2]}"
+    groups = {f"{away} to win / cover": [], f"{home} to win / cover": [], "Over": [], "Under": []}
+    for r in rows:
+        pr = r[6]
+        extra = f" ({pr.line:+g})" if pr.line is not None else (" (ML)" if pr.market == "moneyline" else "")
+        if pr.side == away:
+            groups[f"{away} to win / cover"].append(label(r) + extra)
+        elif pr.side == home:
+            groups[f"{home} to win / cover"].append(label(r) + extra)
         if pr.total_lean:
-            bits.append(f"{pr.total_lean} {'' if pr.total_line is None else f'{pr.total_line:g}'}".strip())
-        if pr.score:
-            bits.append(pr.score)
+            groups[pr.total_lean].append(label(r) + ("" if pr.total_line is None else f" ({pr.total_line:g})"))
+    scores = [f"{label(r)}: {r[6].score}" for r in rows if r[6].score]
+    probs = [f"{label(r)}: {n}" for r in rows for n in r[6].notes if " win " in n]
+
+    out = [f'<div class="tally"><b>{away} @ {home}, {d:%b %d}</b><br>{len(rows)} sources/posts with a pick</div>']
+    out.append('<div class="tally"><b>TOTAL - who said what</b>')
+    for g, items in groups.items():
+        out.append(f"<br><br><b>{html.escape(g)}: {len(items)}</b><br>" + html.escape(", ".join(items) or "-"))
+    if probs:
+        out.append("<br><br><b>Win probabilities</b><br>" + html.escape(" · ".join(probs)))
+    if scores:
+        out.append("<br><br><b>Projected scores</b><br>" + html.escape(" · ".join(scores)))
+    out.append("</div>")
+
+    rows.sort(key=lambda r: -r[4])
+    for kind, src, author, url, eng, text, pr in rows[:300]:
+        meta = f"{kind} · {src}" + (f" · {author} · {eng} likes" if kind not in ("Market", "Website") else "")
         out.append(
-            f'<div class="card"><div class="pick">{html.escape(" | ".join(bits) or "mentions game")}</div>'
-            f'<div class="meta">{html.escape(p.platform)} · {html.escape(p.source)} · {html.escape(p.author)} · '
-            f'{p.engagement} likes · <a href="{html.escape(p.url)}">open</a></div>'
-            f'<div class="txt">{html.escape(p.text[:280])}</div></div>'
+            f'<div class="card"><div class="pick">{html.escape(fmt(pr))}</div>'
+            f'<div class="meta">{html.escape(meta)} · <a href="{html.escape(url)}">open</a></div>'
+            + (f'<div class="txt">{html.escape(text[:280])}</div>' if text else "") + "</div>"
         )
     out.append('<div class="log">' + html.escape("\n".join(logs)) + "</div>")
     return "".join(out)
@@ -109,7 +148,11 @@ class Handler(BaseHTTPRequestHandler):
             if away not in TEAMS or home not in TEAMS or away == home:
                 return self._send(400, page("<p>Pick two different teams.</p>", key))
             hours = int(q.get("hours", "24")) if q.get("hours", "24").isdigit() else 24
-            return self._send(200, page(run(away, home, min(hours, 72)), key, away, home))
+            try:
+                d = date.fromisoformat(q.get("date", "")) if q.get("date") else us_today()
+            except ValueError:
+                d = us_today()
+            return self._send(200, page(run(away, home, min(hours, 72), d), key, away, home))
         return self._send(200, page("", key))
 
     def log_message(self, *a):
