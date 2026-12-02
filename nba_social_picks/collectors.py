@@ -41,15 +41,26 @@ def _query_words(away: str, home: str) -> tuple[str, str]:
 # ---------------------------------------------------------------- Reddit
 def reddit(away, home, hours=36, log=print):
     cid, secret = os.getenv("REDDIT_CLIENT_ID"), os.getenv("REDDIT_CLIENT_SECRET")
-    if not (cid and secret):
-        log("reddit: skipped (set REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET)")
-        return []
-    tok = requests.post(
-        "https://www.reddit.com/api/v1/access_token",
-        auth=(cid, secret), data={"grant_type": "client_credentials"},
-        headers={"User-Agent": UA}, timeout=TIMEOUT,
-    ).json()["access_token"]
-    H = {"Authorization": f"bearer {tok}", "User-Agent": UA}
+    if cid and secret:
+        tok = requests.post(
+            "https://www.reddit.com/api/v1/access_token",
+            auth=(cid, secret), data={"grant_type": "client_credentials"},
+            headers={"User-Agent": UA}, timeout=TIMEOUT,
+        ).json()["access_token"]
+        H = {"Authorization": f"bearer {tok}", "User-Agent": UA}
+        base, sfx = "https://oauth.reddit.com", ""
+    else:
+        # No key: Reddit's public .json pages. Lower limits and Reddit may block server IPs.
+        log("reddit: no key, using public read access")
+        H = {"User-Agent": UA}
+        base, sfx = "https://www.reddit.com", ".json"
+
+    def get(path, **params):
+        r = requests.get(f"{base}{path}{sfx}", headers=H, params=params, timeout=TIMEOUT)
+        if r.status_code != 200:
+            raise RuntimeError(f"HTTP {r.status_code} from Reddit (add REDDIT_CLIENT_ID/SECRET if this keeps happening)")
+        return r.json()
+
     subs = os.getenv("REDDIT_SUBS", "sportsbook+NBA_Bets+sportsbetting")
     a, h = _query_words(away, home)
     q = f"({' OR '.join(a)}) ({' OR '.join(h)})"
@@ -57,8 +68,7 @@ def reddit(away, home, hours=36, log=print):
     out = []
 
     # 1) posts that name the game
-    r = requests.get(f"https://oauth.reddit.com/r/{subs}/search", headers=H, timeout=TIMEOUT,
-                     params={"q": q, "restrict_sr": 1, "sort": "new", "t": "week", "limit": 100}).json()
+    r = get(f"/r/{subs}/search", q=q, restrict_sr=1, sort="new", t="week", limit=100)
     threads = []
     for c in r.get("data", {}).get("children", []):
         d = c["data"]
@@ -71,8 +81,7 @@ def reddit(away, home, hours=36, log=print):
 
     # 2) today's daily threads (r/sportsbook NBA daily, Pick of the Day): read every comment
     for dq in ["NBA Daily", "Pick of the Day"]:
-        r = requests.get("https://oauth.reddit.com/r/sportsbook/search", headers=H, timeout=TIMEOUT,
-                         params={"q": f'title:"{dq}"', "restrict_sr": 1, "sort": "new", "t": "day", "limit": 3}).json()
+        r = get("/r/sportsbook/search", q=f'title:"{dq}"', restrict_sr=1, sort="new", t="day", limit=3)
         threads += [c["data"]["id"] for c in r.get("data", {}).get("children", [])]
 
     seen = set()
@@ -81,8 +90,7 @@ def reddit(away, home, hours=36, log=print):
             continue
         seen.add(tid)
         time.sleep(1)  # stay well under Reddit's rate limit
-        data = requests.get(f"https://oauth.reddit.com/comments/{tid}", headers=H, timeout=TIMEOUT,
-                            params={"limit": 500, "depth": 2}).json()
+        data = get(f"/comments/{tid}", limit=500, depth=2)
         if not isinstance(data, list) or len(data) < 2:
             continue
         stack = list(data[1]["data"]["children"])
@@ -105,17 +113,22 @@ def reddit(away, home, hours=36, log=print):
 # ---------------------------------------------------------------- Bluesky
 def bluesky(away, home, hours=36, log=print):
     handle, pw = os.getenv("BSKY_HANDLE"), os.getenv("BSKY_APP_PASSWORD")
-    if not (handle and pw):
-        log("bluesky: skipped (set BSKY_HANDLE and BSKY_APP_PASSWORD - an app password, not your login)")
-        return []
-    s = requests.post("https://bsky.social/xrpc/com.atproto.server.createSession",
-                      json={"identifier": handle, "password": pw}, timeout=TIMEOUT).json()
-    H = {"Authorization": f"Bearer {s['accessJwt']}"}
+    if handle and pw:
+        s = requests.post("https://bsky.social/xrpc/com.atproto.server.createSession",
+                          json={"identifier": handle, "password": pw}, timeout=TIMEOUT).json()
+        H = {"Authorization": f"Bearer {s['accessJwt']}"}
+        host = "https://bsky.social"
+    else:
+        log("bluesky: no app password, using public read access")
+        H, host = {"User-Agent": UA}, "https://public.api.bsky.app"
     a, h = _query_words(away, home)
     out, since = [], _since(hours).strftime("%Y-%m-%dT%H:%M:%SZ")
     for q in [f"{x} {y}" for x in a for y in h]:
-        r = requests.get("https://bsky.social/xrpc/app.bsky.feed.searchPosts", headers=H, timeout=TIMEOUT,
-                         params={"q": q, "since": since, "limit": 100, "sort": "latest"}).json()
+        resp = requests.get(f"{host}/xrpc/app.bsky.feed.searchPosts", headers=H, timeout=TIMEOUT,
+                            params={"q": q, "since": since, "limit": 100, "sort": "latest"})
+        if resp.status_code != 200:
+            raise RuntimeError(f"HTTP {resp.status_code} from Bluesky (add BSKY_HANDLE/BSKY_APP_PASSWORD if this keeps happening)")
+        r = resp.json()
         for p in r.get("posts", []):
             rkey = p["uri"].rsplit("/", 1)[-1]
             out.append(Post("Bluesky", "bluesky", p["author"]["handle"],
