@@ -122,6 +122,11 @@ def run(away, home, hours, d):
             + (f'<div class="txt">{html.escape(text[:280])}</div>' if text else "") + "</div>"
         )
     out.append('<div class="log">' + html.escape("\n".join(logs)) + "</div>")
+    for line in logs:  # also to Render logs, for debugging
+        print("LOG", line, flush=True)
+    for g, items in groups.items():
+        print("TOTAL", g, len(items), "|", ", ".join(items), flush=True)
+    print("SCORES", " · ".join(scores), "| PROBS", " · ".join(probs), flush=True)
     return "".join(out)
 
 
